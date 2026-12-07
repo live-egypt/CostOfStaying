@@ -6,6 +6,7 @@ namespace CostOfStaying.Domain
     /// A negative effect with a value, a remaining duration and a transferability
     /// flag (GLOSSARY: Debuff). Transfer moves the whole debuff including its
     /// remaining duration and decay contribution (RULE-02: Move, not Copy).
+    /// Remaining duration is advanced only by the Domain aggregate (Match.Tick).
     /// </summary>
     public sealed class Debuff
     {
@@ -14,8 +15,10 @@ namespace CostOfStaying.Domain
         /// <summary>Extra vitality decay per second while this debuff is active.</summary>
         public double DecayBonusPerSecond { get; }
 
-        /// <summary>Seconds remaining. Decremented by Match.Tick using its supplied delta.</summary>
-        public double RemainingSeconds { get; internal set; }
+        /// <summary>
+        /// Seconds remaining. Advanced only through <see cref="ApplyElapsed"/> by Match.Tick.
+        /// </summary>
+        public double RemainingSeconds { get; private set; }
 
         /// <summary>Whether this debuff can be moved by Suffering Transfer.</summary>
         public bool Transferable { get; }
@@ -38,6 +41,28 @@ namespace CostOfStaying.Domain
         private static bool IsFinite(double value)
         {
             return !double.IsNaN(value) && !double.IsInfinity(value);
+        }
+
+        /// <summary>
+        /// Decrements remaining duration by a positive finite elapsed segment.
+        /// Called only from Match tick processing inside the Domain assembly.
+        /// </summary>
+        internal void ApplyElapsed(double elapsedSeconds)
+        {
+            if (!IsFinite(elapsedSeconds) || elapsedSeconds <= 0)
+                return;
+            RemainingSeconds = Math.Max(0.0, RemainingSeconds - elapsedSeconds);
+        }
+
+        /// <summary>
+        /// Test-seam only: sets remaining duration when the value is finite and non-negative.
+        /// Visible to Domain.Tests via InternalsVisibleTo; not part of the public API.
+        /// </summary>
+        internal void SetRemainingSecondsForTests(double remainingSeconds)
+        {
+            if (!IsFinite(remainingSeconds) || remainingSeconds < 0)
+                throw new ArgumentOutOfRangeException(nameof(remainingSeconds), remainingSeconds, "Must be finite and non-negative.");
+            RemainingSeconds = remainingSeconds;
         }
 
         internal Debuff Clone()
